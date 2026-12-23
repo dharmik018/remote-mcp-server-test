@@ -100,6 +100,15 @@ async def view_events() -> list[dict]:
     """View all events."""
     return await load_events()
 
+@mcp.tool()
+async def view_all_bookings() -> list[dict]:
+    """View all bookings."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row   # lets each row become a dict
+        cur = await db.execute("SELECT * FROM Events ORDER BY id")
+        rows = await cur.fetchall()
+    return [dict(row) for row in rows]
+
 
 if __name__ == "__main__":
     mcp.run(transport="http", host="0.0.0.0", port=8080)
