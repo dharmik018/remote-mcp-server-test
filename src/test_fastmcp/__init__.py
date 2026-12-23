@@ -19,7 +19,7 @@ def init_db():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(DB_PATH)) as db, db:
         db.execute("""
-            CREATE OR REPLACE TABLE IF NOT EXISTS Events (
+            CREATE TABLE IF NOT EXISTS Events (
                 id             INTEGER PRIMARY KEY AUTOINCREMENT,
                 name           TEXT    NOT NULL,
                 seat_number    INTEGER NOT NULL,
