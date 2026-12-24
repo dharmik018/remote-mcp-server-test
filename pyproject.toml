@@ -9,6 +9,7 @@ dependencies = [
     "asyncpg>=0.32.0",
     "dotenv>=0.9.9",
     "fastmcp>=4.2.11",
+    "python-dotenv>=1.2.4",
 ]
 
 [project.scripts]

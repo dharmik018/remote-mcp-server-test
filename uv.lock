@@ -1224,6 +1224,7 @@ dependencies = [
     { name = "asyncpg" },
     { name = "dotenv" },
     { name = "fastmcp" },
+    { name = "python-dotenv" },
 ]
 
 [package.metadata]
@@ -1232,6 +1233,7 @@ requires-dist = [
     { name = "asyncpg", specifier = ">=0.32.0" },
     { name = "dotenv", specifier = ">=0.9.9" },
     { name = "fastmcp", specifier = ">=4.2.11" },
+    { name = "python-dotenv", specifier = ">=1.2.4" },
 ]
 
 [[package]]
