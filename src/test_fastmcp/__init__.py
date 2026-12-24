@@ -1,46 +1,28 @@
 import asyncio
 import json
 import os
-import sqlite3
-import tempfile
-from contextlib import closing
+from contextlib import asynccontextmanager
 from pathlib import Path
 
-import aiosqlite
+import asyncpg
 from fastmcp import FastMCP
+from dotenv import load_dotenv
 
-BASE = Path(__file__).resolve().parent
-# Default is a temporary folder (demo only). Set DB_PATH to keep bookings.
-DB_PATH = Path(os.getenv("DB_PATH", Path(tempfile.gettempdir()) / "mydata.db"))
-EVENTS_PATH = BASE / "events.json"
-
-
-def init_db():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(DB_PATH)) as db, db:
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS Events (
-                id             INTEGER PRIMARY KEY AUTOINCREMENT,
-                name           TEXT    NOT NULL,
-                seat_number    INTEGER NOT NULL,
-                block_number   TEXT    NOT NULL,
-                event_name     TEXT    NOT NULL,
-                event_category TEXT    NOT NULL,
-                price          REAL    NOT NULL,
-                place          TEXT    NOT NULL,
-                event_date     TEXT    NOT NULL,
-                CHECK (seat_number BETWEEN 1 AND 50),
-                CHECK (block_number IN ('A','B','C','D','E')),
-                CHECK (price >= 0),
-                UNIQUE (event_name, event_date, place, block_number, seat_number)
-            )
-        """)
-
-
-# Runs once when the file is loaded, so the table exists before any booking.
-init_db()
+load_dotenv(Path(__file__).resolve().parent / ".env")
+EVENTS_PATH = Path(__file__).resolve().parent / "events.json"
 
 mcp = FastMCP(name="Event Server")
+
+
+@asynccontextmanager
+async def database():
+    """Open a database connection and always close it."""
+    # statement_cache_size=0 also works with Neon's pooled connection string
+    conn = await asyncpg.connect(os.environ["DATABASE_URL"], statement_cache_size=0)
+    try:
+        yield conn
+    finally:
+        await conn.close()
 
 
 async def read_events_text() -> str:
@@ -69,24 +51,30 @@ async def buy_ticket(name: str, seat_number: int, block_number: str,
         return {"status": "error", "message": "Event Not Found"}
 
     try:
-        async with aiosqlite.connect(DB_PATH) as db:
-            cur = await db.execute(
+        async with database() as db:
+            ticket_id = await db.fetchval(
                 """INSERT INTO Events (name, seat_number, block_number, event_name,
                        event_category, price, place, event_date)
-                   VALUES (?,?,?,?,?,?,?,?)""",
-                (name, seat_number, block_number.strip().upper(),
-                 event["event_name"], event["event_category"],
-                 event["price_per_ticket"], event["event_place"],
-                 event["event_date"]),
+                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id""",
+                name, seat_number, block_number.strip().upper(),
+                event["event_name"], event["event_category"],
+                event["price_per_ticket"], event["event_place"],
+                event["event_date"],
             )
-            await db.commit()
-            ticket_id = cur.lastrowid
-    except (aiosqlite.IntegrityError, aiosqlite.OperationalError) as err:
+    except asyncpg.IntegrityConstraintViolationError as err:
         return {"status": "error", "message": str(err)}
 
     return {"status": "ok", "id": ticket_id,
             "price": event["price_per_ticket"],
             "category": event["event_category"]}
+
+
+@mcp.tool()
+async def view_all_bookings() -> list[dict]:
+    """View all bookings."""
+    async with database() as db:
+        rows = await db.fetch("SELECT * FROM Events ORDER BY id")
+    return [dict(row) for row in rows]
 
 
 @mcp.resource("events.json://india/all", mime_type="application/json")
@@ -99,15 +87,6 @@ async def all_events() -> str:
 async def view_events() -> list[dict]:
     """View all events."""
     return await load_events()
-
-@mcp.tool()
-async def view_all_bookings() -> list[dict]:
-    """View all bookings."""
-    async with aiosqlite.connect(DB_PATH) as db:
-        db.row_factory = aiosqlite.Row   # lets each row become a dict
-        cur = await db.execute("SELECT * FROM Events ORDER BY id")
-        rows = await cur.fetchall()
-    return [dict(row) for row in rows]
 
 
 if __name__ == "__main__":
